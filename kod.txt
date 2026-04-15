@@ -1,0 +1,108 @@
+#include <LiquidCrystal_I2C.h>
+#include <NewPing.h>
+
+// HC-SR04 Ayarları
+#define TRIGGER_PIN  9
+#define ECHO_PIN     10
+#define MAX_DISTANCE 400 // Maksimum mesafe (cm)
+NewPing sonar(TRIGGER_PIN, ECHO_PIN, MAX_DISTANCE); 
+
+// Çıkış Pinleri
+const int ledPin = 6;      // LED için PWM pini (D6)
+const int buzzerPin = 12;  // Buzzer için Dijital pin (D12)
+
+// Alarm Eşiği
+#define ALARM_THRESHOLD 150 // Alarmın çalmaya başlayacağı mesafe (cm)
+
+// I2C LCD Nesnesi (Adresi 0x27 veya 0x3F olabilir)
+// Eğer çalışmazsa 0x3F olarak değiştirin.
+LiquidCrystal_I2C lcd(0x27, 16, 2); 
+
+
+// ZAMANLAYICI ÇAKIŞMASINI ÖNLEYEN MANUEL SES ÜRETME FONKSİYONU
+// tone() yerine kullanılır.
+void beep(int pin, int frequency, int duration) {
+  // Sinyal periyodunun yarısını hesapla (mikrosaniye)
+  long delayValue = 1000000 / (frequency * 2); 
+  // Çalınacak toplam titreşim sayısını hesapla
+  long numCycles = (long)frequency * duration / 1000;
+  
+  for (long i = 0; i < numCycles; i++) {
+    digitalWrite(pin, HIGH);
+    delayMicroseconds(delayValue);
+    digitalWrite(pin, LOW);
+    delayMicroseconds(delayValue);
+  }
+}
+
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(ledPin, OUTPUT);
+  pinMode(buzzerPin, OUTPUT);
+  
+  // LCD'yi başlat
+  lcd.init();
+  lcd.backlight();
+  lcd.print("Alarm Sistemi Aktif");
+  delay(2000);
+  lcd.clear();
+}
+
+
+void loop() {
+  delay(50); // Sensör için kısa bekleme
+  
+  unsigned int uS = sonar.ping(); 
+  int distanceCm = sonar.convert_cm(uS); 
+  
+  // Eğer algılayamazsa maksimum mesafeyi kullan
+  if (distanceCm == 0 || distanceCm > MAX_DISTANCE) {
+    distanceCm = MAX_DISTANCE;
+  }
+  
+  // --- LED PARLAKLIK KONTROLÜ (5cm ile 50cm arası) ---
+  int minLedMesafe = 5;  
+  int maxLedMesafe = 50; 
+  // Mesafenin artmasıyla parlaklığın azalması için 255, 0 (ters) map'leme
+  int brightness = map(distanceCm, minLedMesafe, maxLedMesafe, 255, 0);
+  brightness = constrain(brightness, 0, 255);
+  analogWrite(ledPin, brightness);
+  
+  
+  // --- BUZZER ALARM KONTROLÜ (150 cm Eşiği) ---
+  
+  if (distanceCm < ALARM_THRESHOLD) {
+    // Mesafe eşiğin altındaysa (150 cm'den yakın)
+    
+    // 1. Gecikme Süresini Hesapla (Yaklaştıkça hızlansın, 50ms hızlı, 500ms yavaş)
+    int pauseTime = map(distanceCm, 5, ALARM_THRESHOLD, 50, 500);
+    
+    // 2. Sesi Çal (Manuel beep fonksiyonu ile çakışma yok)
+    // 1000 Hz frekansında, 50 milisaniye boyunca çal
+    beep(buzzerPin, 1000, 50); 
+
+    // 3. Sesi Susturmak ve bekleme
+    delay(pauseTime); // Mesafe ne kadar yakınsa bu bekleme o kadar kısa olur.
+    
+  } else {
+    // Mesafe eşiğin üzerindeyse (alarm yok)
+    digitalWrite(buzzerPin, LOW); // Buzzer'ın kapalı olduğundan emin ol
+    delay(100); 
+  }
+
+  // --- LCD ÇIKTISI ---
+  lcd.setCursor(0, 0);
+  lcd.print("Mesafe:        "); 
+  lcd.setCursor(8, 0);
+  lcd.print(distanceCm);
+  lcd.print(" cm");
+  
+  lcd.setCursor(0, 1);
+  if (distanceCm < ALARM_THRESHOLD) {
+      lcd.print("ALARM! Yakinsiniz!");
+  } else {
+      lcd.print("Durum: Guvende  ");
+  }
+
+}
